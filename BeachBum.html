@@ -1,0 +1,488 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>The Beach Bum</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#000;color:white;display:grid;min-height:100svh;place-items:center;font:bold clamp(13px,1.8vw,19px)/1.3 'Courier New',monospace}main{min-width:0;width:min(100vw,1050px,135vh)}header,footer,form,nav{display:flex;align-items:center;gap:.55em}header{background:#00a;padding:.34em .6em;color:#5ff}b{color:#ff5}header span{margin-left:auto;color:white}canvas{display:block;width:100%;image-rendering:pixelated;cursor:crosshair}article{padding:.48em .65em;min-height:4.95em;white-space:pre-line}form{border-block:2px solid #0aa;color:#ff5;padding:.25em .55em}input,button{font:inherit;color:inherit;background:black;border:none;border-radius:0}input{flex:1;min-width:0;outline:none;caret-color:#ff5}button{cursor:pointer;color:#5ff;padding:.15em .32em}button:hover,button:focus-visible{background:#0aa;color:black}footer{padding:.3em;flex-wrap:wrap;gap:.15em}nav{margin-right:auto;gap:.2em}nav button{color:#ff5}button:disabled{color:#555;background:black;cursor:default}#map{background:#00a;color:#fff;padding:.6em;grid-template-rows:auto;grid-auto-flow:column;grid-auto-columns:minmax(5.15em,1fr);overflow-x:auto;font-size:clamp(13px,1.4vw,16px);gap:3px;scrollbar-color:#5ff #00a}#map button{background:#000;font-size:.9em;padding:.65em .1em}#map button.here{color:#000;background:#ff5}#map button:hover{color:#a0a;background:white}#map:not([hidden]){display:grid}@media(max-width:650px){main{width:100vw}header{font-size:3.1vw}nav{width:100%;justify-content:space-around}footer{justify-content:space-evenly}article{min-height:7.6em}input{font-size:16px}}
+</style>
+<main><header><b>THE BEACH BUM</b><span id=place></span> <strong id=score></strong></header>
+<canvas width=320 height=164 aria-label="Island adventure. Click to walk or use arrow keys."></canvas>
+<div id=map hidden></div>
+<article aria-live=polite></article>
+<form><label for=cmd>&gt;</label><input id=cmd autocomplete=off autocapitalize=off spellcheck=false autofocus maxlength=100 aria-label="Type a command"><button>Enter ↵</button></form>
+<footer><nav></nav><button>Look</button><button>Bag</button><button>Map</button><button>Hint</button><button>Help</button><button>Save</button><button>Load</button></footer></main>
+<script>
+'use strict'
+const $=s=>document.querySelector(s), screenEl=$('canvas'),c=screenEl.getContext('2d'),cmd=$('input'),map=$('#map')
+const palette='000 00a 0a0 0aa a00 a0a a50 aaa 555 55f 5f5 5ff f55 f5f ff5 fff'.split(' ').map(v=>'#'+v)
+let seed,time=0,step=-1,face=2,target=null
+function rand(n){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(n*seed/4294967296)}
+function r(x,y,w,h,k){c.fillStyle=palette[k];c.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h))}
+function line(x,y,u,v,k,w=1){let n=Math.ceil(Math.max(Math.abs(u-x),Math.abs(v-y),1));for(let i=0;i<=n;i++)r(x+(u-x)*i/n,y+(v-y)*i/n,w,w,k)}
+function oval(x,y,a,b,k){for(let i=-b;i<=b;i++){let j=Math.round(a*Math.sqrt(1-i*i/b/b));r(x-j,y+i,j*2+1,1,k)}}
+function poly(k,...p){let ys=p.filter((_,i)=>i%2);for(let y=Math.min(...ys);y<Math.max(...ys);y++){let xs=[];for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){let a=p[i+1],b=p[j+1];if((a>y)!=(b>y))xs.push(Math.round(p[i]+(y-a)/(b-a)*(p[j]-p[i])))}xs.sort((a,b)=>a-b);for(let i=1;i<xs.length;i+=2)r(xs[i-1],y,xs[i]-xs[i-1],1,k)}}
+const font='eaaae 26227 e2e8e e2e2e aae22 e8e2e e8eae e2222 eaeae eae2e 4aeaa cacac 68886 caaac e8c8e e8c88 68aa6 aaeaa e444e 222a4 aacaa 8888e aeeaa aeeea eaaae eae88 eaaec eacaa 68e2c e4444 aaaae aaaa4 aaeea aa4aa aa444 e248e'.split(' ')
+function letters(s,x,y,k,z=1){for(let a of s){let g=font[parseInt(a,36)];if(g)for(let i=0;i<5;i++)for(let j=0;j<3;j++)if(parseInt(g[i],16)&8>>j)r(x+j*z,y+i*z,z,z,k);x+=4*z}}
+function sign(s,x,y,k=1,ink=15,z=2){let w=s.length*4*z+7;r(x-2,y-2,w+4,5*z+10,0);r(x,y,w,5*z+6,k);letters(s,x+4,y+3,ink,z)}
+function palm(x,y,d,h=92){
+ let X=x+d*22,Y=y-h
+ for(let i=0;i<h;i++){let a=x+d*22*(i/h)**2,w=12-Math.floor(i/h*6);r(a-w/2,y-i,w,1,0);r(a-w/2+1,y-i,w-3,1,i%9==0?4:6);if(i%9<6)r(a-w/2+1,y-i,2,1,14)}
+ for(let side of [-1,1])for(let [len,rise,fall] of [[40,37,17],[61,27,33],[48,12,41],[21,7,44]]){
+ for(let i=0;i<len;i++){let t=i/len,b=Y-4*rise*t*(1-t)+fall*t*t,a=X+i*side,w=Math.ceil(10*Math.sin(t*3.14))+2
+ line(a,b,a+side*3,b+w+(i%7<2?0:5),0);line(a,b,a+side*2,b+w-(i%7<2?3:0),2);r(a,b,1,2,10)}
+ }for(let i of [-6,0,6]){oval(X+i,Y+5+(i?0:5),4,5,0);oval(X+i-1,Y+4+(i?0:5),3,4,6)}
+}
+function shrub(x,y,n,fruit=false){
+ for(let i=0;i<n;i++){let a=x+rand(49)-24,b=y-rand(16);oval(a,b,9,7,0);oval(a,b-2,8,5,2);line(a-4,b-3,a,b-5,10,2)}
+ for(let i=0;i<5;i++){let a=x+rand(40)-20,b=y-rand(14);oval(a,b,3,3,fruit?2:4);r(a-2,b-2,4,4,fruit?10:12);r(a,b-1,2,2,14)}
+}
+function rock(x,y,w,h){poly(0,x-w,y,x-w+2,y-h/2|0,x-w/2|0,y-h,x+4,y-h,x+w,y-5,x+w,y);poly(8,x-w+2,y-2,x-w+5,y-h/2|0,x-w/2|0,y-h+1,x+3,y-h+1,x+w-4,y-3);line(x-w+5,y-h/2,x-w/2,y-h+2,7,2)}
+function boat(x,y,z=1){poly(0,x-13*z,y,x+14*z,y,x+9*z,y+4*z,x-9*z,y+4*z);r(x,y-22*z,1,22*z,0);poly(15,x-1,y-22*z,x-1,y-2*z,x-11*z,y-2*z);poly(12,x+2,y-16*z,x+10*z,y-2*z,x+2,y-2*z)}
+function sea(id,dusk){
+ r(0,0,320,164,dusk?5:9);r(0,26,320,40,dusk?13:11);r(0,48,320,18,dusk?12:11)
+ let sx=[234,172,245,71,118,217,47,173,117,233,162,188][id]
+ oval(sx,dusk?58:31,dusk?27:16,dusk?27:16,14)
+ if(dusk){for(let i=0;i<52;i++)r(rand(320),rand(25),1,1,15);for(let i=0;i<5;i++)r(sx-27,45+i*5,55,1+i/2|0,12)}
+ else for(let i=0;i<6;i++){let x=i*66-18+rand(20),y=16+rand(39);for(let j=0;j<6;j++)oval(x+j*6,y,6,2+rand(8),15);r(x-8,y+2,50,8,11);r(x-13,y,57,2,15)}
+ for(let i=0;i<3;i++){let x=132+rand(44),y=16+rand(24);line(x-5,y,x,y+2,0);line(x,y+2,x+4,y-1,0)}
+ for(let x=0;x<320;x++){let h=Math.max(0,Math.round(14*Math.cos(x/28+id)+3*Math.sin(x/6)));r(x,66-h,1,h,3);r(x,66-h/2,1,h/2,2)}
+ r(0,66,320,55,1);r(0,74,320,48,dusk?5:3)
+ for(let i=0;i<170;i++){let x=rand(320),y=67+rand(43);r((x+Math.floor(time/3)%18)%320,y,rand(13)+1,1,Math.abs(x-sx)<y-55?14:[1,11,15,9][i%4])}
+ if(id!=3)boat(id%2?88:264,72)
+ for(let x=0;x<320;x++){let y=Math.round(99+6*Math.sin(x/34+id)+2*Math.sin(x/7+time/6));r(x,y,1,80,15);r(x,y+3,1,80,dusk?6:14);if(x%6<4)r(x,y-3,1,1,11)}
+ for(let i=0;i<170;i++)r(rand(320),111+rand(53),rand(3)+1,1,i%3?6:15)
+}
+function umbrella(x,y){
+ line(x,y,x+7,y-66,0,4);line(x+1,y,x+8,y-66,15)
+ for(let i=-49;i<=49;i++){let u=i+49,h=Math.floor(28*Math.sqrt(1-(i/50)**2)),b=y-42+Math.round(Math.sin(u%20*.157)*5);r(x+7+i,y-42-h,1,h+b-y+44,0);r(x+7+i,y-41-h,1,h+b-y+41,Math.floor(u/20)%2?15:12)}
+ r(x+5,y-73,5,4,0)
+}
+function board(x,y,k){oval(x,y-31,10,32,0);oval(x,y-32,9,30,k);r(x-1,y-61,3,58,15);line(x-8,y-27,x+7,y-36,1,4);line(x-8,y-20,x+7,y-29,1,2)}
+function deck(){r(0,95,320,70,6);for(let i=95;i<164;i+=9){r(0,i,320,1,0);r(0,i+1,320,1,14);for(let j=0;j<4;j++){let x=j*88+rand(35);r(x,i,1,9,0);r(x+3,i+4,1,1,0);r(x+9,i+5,rand(48),1,4)}}}
+function stall(s,k){
+ r(25,37,126,75,0);r(28,39,120,70,6);for(let x=31;x<148;x+=9)r(x,39,2,70,4)
+ r(36,47,104,38,0);r(39,49,98,32,1)
+ for(let i=0;i<15;i++){r(14+i*10,34,10,13,i%2?15:k);oval(19+i*10,46,5,4,i%2?15:k)}
+ poly(k,14,34,34,16,143,16,164,34);sign(s,85-s.length*4,14,0,14)
+ for(let i=0;i<4;i++){r(42+i*8,66,5,14,2+i);r(43+i*8,62,2,5,15)}
+ clerk(k)
+ r(20,80,137,9,0);r(21,81,135,4,15);r(21,85,135,2,k)
+}
+function art(x,y,rows,z=1,d=1){rows.forEach((row,j)=>{for(let i=0;i<row.length;i++)if(row[i]!='.')r(x+(d>0?i:row.length-1-i)*z,y+j*z,z,z,parseInt(row[i],16))})}
+// Twelve columns by thirty-two rows. Each pose is drawn from the feet up.
+const kipFront=[
+'.....e..e...',
+'...eeeeeee..',
+'..eeefeeee..',
+'...eeceeec..',
+'...eccccc...',
+'...000000...',
+'...00cc00...',
+'...cccccc...',
+'....cffc....',
+'....cccc....',
+'.....cc.....',
+'...fdccdf...',
+'.ddfdccdfdd.',
+'.dfdcccccfd.',
+'.dddccccddd.',
+'.ccdccccdcc.',
+'ccdfccccfdcc',
+'ccdcc6cccdcc',
+'.ccdccccdcc.',
+'.ccdccccdcc.',
+'...111111...',
+'...999999...',
+'...999999...',
+'...99..99...']
+const kipBack=[
+'....e..e....',
+'..eeeeeee...',
+'..eeeeefee..',
+'...eeeeee...',
+'...eeeeee...',
+'...eeeeee...',
+'...eeeeee...',
+'...ceeeec...',
+'....eeee....',
+'....ceec....',
+'.....cc.....',
+'...555555...',
+'.ddffffffdd.',
+'.dfddddddfd.',
+'.dddfddfddd.',
+'.ccdfdfddcc.',
+'.ccddfdddcc.',
+'.ccdfddfdcc.',
+'.ccddddddcc.',
+'.cc555555cc.',
+'...111111...',
+'...999999...',
+'...999999...',
+'...99..99...']
+const kipSide=[
+'.....e..e...',
+'...eeeeeee..',
+'..eeefeeee..',
+'...eeceeee..',
+'...ccceeee..',
+'...00000ee..',
+'.cccc0ceee..',
+'...cccccee..',
+'...cffcce...',
+'....cccc....',
+'.....cc.....',
+'....cfffdd..',
+'...ccddddf..',
+'...ccdfddd..',
+'...ccddddf..',
+'..cccdddfd..',
+'..cccdfddd..',
+'.ccccddddf..',
+'.cccccdfdd..',
+'..6cccdddd..',
+'...1111111..',
+'...9999999..']
+const ashley=[
+'.....eeee.....',
+'....eeeeee....',
+'...eefeeeee...',
+'...eeecceee...',
+'...eeccccee...',
+'...ec0cc0ce...',
+'...ecccccce...',
+'...eecffcee...',
+'...eeecceee...',
+'..eebccccbee..',
+'..ccbbccbbcc..',
+'.ccbbbbbbbbcc.',
+'.ccbbbbbbbbcc.',
+'.ccbbbbbbbbcc.',
+'.cc.333333.cc.',
+'.cc..cccc..cc.',
+'.cc..cccc..cc.',
+'.cc.cccccc.cc.',
+'..c3eeeeee3c..',
+'..c99999999c..',
+'...99999999...',
+'...19999991...',
+'...999..999...',
+'...ccc..ccc...',
+'...ccc..ccc...',
+'....cc..cc....',
+'....cc..cc....',
+'....cc..cc....',
+'....cc..cc....',
+'....cc..cc....',
+'...ccc..ccc...',
+'...111..111...']
+function clerk(k){
+ art(85,51,['....ffff....','...ffffff...','..ffffffff..','..66666666..','...666666...','...006600...','...666666...','....6ff6....','....6666....','.....66.....','...ff66ff...','.ffff66ffff.','.ffffffffff.','.ffffffffff.'],2)
+ r(91,53,12,4,k);r(89,57,16,2,k)
+}
+// Six left-facing poses, mirrored for east. Rows 22–31 stay anchored to the sand.
+// The passing foot lifts behind the planted one. On contact the hips drop a row.
+const legs=[
+['....999999..','....9999....','....cc66....','....cc66....','....cc6666..','....cc..66..','....cc..66..','....cc...66.','..cccc..666.','..1111..11..'],
+['..119999....','..11..99....','..66..cc....','..66..cc....','..6666cc....','....66cc....','.....6cc6...','......cc1...','....cccc....','....1111....'],
+['....119999..','..111199....','..66..99....','..66..cc....','..66..cccc..','..66....cc..','..66....cc..','..66....cccc','6666......cc','1111....1111'],
+['....119999..','....1199....','....66cc....','....66cc....','....66cccc..','....66..cc..','....66..cc..','....66...cc.','..6666..ccc.','..1111..11..'],
+['..999911....','..99..11....','..cc..66....','..cc..66....','..cc..66....','..cccc66....','....cccc....','......111...','....6666....','....1111....'],
+['....999911..','..999911....','..cc..11....','..cc..66....','..cc..6666..','..cc....66..','..cc....66..','..cc....6666','cccc......66','1111....1111']]
+const stillLegs=['....999999..','....999999..','....cc.66...','....cc.66...','....cc.66...','....cc.66...','....cc.66...','....cc.66...','..cccc666...','..1111111...']
+function person(x,y,girl=false,walking=false,d=1){
+ let frame=walking?(step+6)%6:0,drop=frame%3===2?1:0
+ oval(x,y,11,1,0)
+ if(girl){art(x-14,y-64,ashley,2);return}
+ let side=Math.abs(d)===1
+ function block(a,b,w,h,k){r(x-12+2*(d===1?12-a-w:a),y-64+2*b,2*w,2*h,k)}
+ if(!side){
+  art(x-12,y-64+2*drop,d<0?kipBack:kipFront,2)
+  for(let i of [0,1]){
+   let a=3+4*i,lift=walking&&i===Math.floor(frame/3)?[0,2,1][frame%3]:0
+   block(a,24,2,7-lift,12)
+   if(lift)block(a,24,2,1,6)
+   block(a,30-lift,2,1,d<0?6:12)
+   block(a-1+i,31-lift,3,1,1)
+   if(lift)block(i?9:1,19,2,1,5)
+  }
+  return
+ }
+ let hand=walking?[7,4,0,3,6,9][frame]:6
+ function arm(end,shade){
+  for(let j=13;j<=20;j++){
+   let a=Math.round(6+(end-6)*(j-13)/7)
+   block(a,j+drop,2,1,j<16?5:shade?6:12)
+  }
+ }
+ arm(10-hand,true)
+ art(x-12,y-64+2*drop,kipSide,2,-d)
+ art(x-12,y-20,walking?legs[frame]:stillLegs,2,-d)
+ arm(hand,false)
+}
+function burger(x,y){art(x,y,['..000000..','.06e66e60.','06666e6660','0aaaaaaaa0','0444444440','0eeeeeeee0','0666666660','.00000000.'],2)}
+function heart(x,y){art(x,y,['.cc.cc.','cfccccc','ccccccc','.ccccc.','..ccc..','...c...'],2)}
+function scene(){
+ let id=g.id;seed=id+96
+ sea(id,g.win||id===11)
+ switch(id){
+ case 0:
+ for(let i=0;i<11;i++)rock(26*i,111,23,12+rand(18))
+ poly(0,65,110,84,29,124,29,143,110);poly(15,69,109,86,30,122,30,139,109)
+ for(let i=0;i<2;i++)poly(4,81-i*8,50+i*33,126+i*8,38+i*33,130+i*8,53+i*33,77-i*8,66+i*33)
+ r(81,13,46,21,0);r(85,16,38,14,g.lit?14:3);r(103,14,3,18,0);poly(4,76,14,104,1,133,14);r(73,32,62,4,0)
+ if(g.lit)poly(14,124,18,320,2,320,43,124,26)
+ r(94,83,21,28,0);r(97,87,15,23,6);r(107,98,3,3,14);shrub(21,112,20);break
+ case 1:
+ for(let x of [22,87,268,317]){r(x-7,48,14,67,6);line(x,84,x+18,54,6,5);for(let j=0;j<5;j++)shrub(x+rand(34)-18,34+rand(43),22,true)}
+ shrub(41,112,19,true);shrub(291,114,20,true);sign('LIMES',64,91);break
+ case 2:stall('BUN VOYAGE',12);burger(120,63);sign("BURGERS",51,91,4,15,2);palm(298,111,-1);shrub(290,111,18);break
+ case 3:boat(78,78,3);deck();r(230,64,16,44,0);r(186,59,81,7,8);r(187,61,78,2,7);r(189,65,1,27,0)
+ oval(238,74,17,17,0);oval(238,74,14,14,7);oval(238,74,10,10,8);line(238,74,254,62,0,4);r(252,60,10,5,12)
+ if(!g.lens){oval(189,96,11,8,0);oval(189,96,9,6,11);line(185,95,189,92,15,2)}
+ sign('WINCH',215,97,4,15,1);break
+ case 4:
+ for(let i=4;i<12;i++)rock(i*30,108,19,9+rand(17))
+ // The headland and its west-facing path.
+ poly(0,0,3,43,13,61,34,85,43,94,66,115,84,125,113,0,118)
+ poly(8,0,6,41,15,59,36,82,45,91,69,108,84,121,111,0,113)
+ poly(7,0,6,41,15,59,36,82,45,88,60,65,44,43,40,25,20,0,18)
+ poly(0,0,61,17,46,37,43,61,57,73,84,77,115,0,121)
+ poly(1,0,79,17,58,36,55,49,63,26,62,12,93,0,96)
+ poly(6,0,114,63,107,88,114,116,135,0,150)
+ for(let i=0;i<25;i++)r(rand(68),116+rand(17),rand(6)+1,1,14)
+ for(let x of [72,92,113])rock(x,116,15,15+rand(16))
+ line(78,64,89,71,7,2);line(89,71,82,91,0,2)
+ shrub(10,12,15);shrub(45,27,9)
+ r(92,90,4,32,6);sign('CAVE',75,85,1,15,1)
+ line(82,104,103,104,0,2);line(82,104,87,99,0,2);line(82,104,87,109,0,2)
+ c.save();c.translate(119,0)
+ oval(84,111,65,13,3);oval(84,111,54,9,11)
+ art(60,84,['c.c.......c.c','ccc.0...0.ccc','.c..f...f..c.','..ccccccccc..','...ccccccc...','..c.ccccc.c..','.c.c.....c.c.'],3)
+ if(!g.coin){oval(87,108,5,5,0);oval(87,108,4,4,14);r(87,106,1,5,6)}else {umbrellaMini(98,86)}
+ c.restore();rock(295,110,26,27);break
+ case 5:
+ palm(11,115,1,87);shrub(18,112,23);umbrella(262,108);board(304,115,10)
+ poly(12,207,110,275,110,294,122,214,122);for(let x of [220,226,267,273])line(x,110,x+14,121,15,3)
+ if(!g.ready)person(242,116,true,-0,-1)
+ break
+ case 6:stall('SALT LICK',5);palm(286,113,-1);for(let x of [44,125]){r(x,90,4,22,0);oval(x+2,95,12,4,0);oval(x+2,93,11,3,13)}
+ poly(10,112,64,135,64,124,75);r(123,74,2,6,15);umbrellaMini(131,68);break
+ case 7:
+ deck();for(let x of [98,171,218]){r(x,68,3,6,4);r(x-2,72,7,2,12);r(x,68,3,1,15)}for(let x=10;x<320;x+=50){r(x,80,6,24,0);r(x+1,81,3,22,6);r(x,79,6,3,15)}
+ r(0,84,320,3,6);r(45,15,4,83,0);line(46,19,282,46,0)
+ for(let i=0;i<7;i++){let x=52+i*33,y=20+i*4;poly([12,14,10,13][i%4],x,y,x+22,y+2,x+9,y+20)}
+ sign('PIER 9',209,83);break
+ case 8:
+ // Preserve the live ocean through the eastern cave opening.
+ for(let y=0;y<107;y++){
+  let span=y<30?0:Math.round(65*Math.sqrt(1-((y-104)/75)**2))
+  r(0,y,267-span,1,0)
+  if(span){r(267-span,y,6,1,8);r(273-span,y,2,1,7)}
+  if(y<44)r(267+span,y,65,1,0)
+ }
+ for(let i=0;i<14;i++){let x=i*20,h=rand(36)+11;poly(8,x,0,x+22,0,x+8,h);line(x,0,x+8,h-2,7)}
+ for(let i=0;i<16;i++){let x=rand(185),y=rand(35)+12;line(x,y,x,y+8,1);r(x,y+8,2,3,9)}
+ r(0,107,320,57,8)
+ poly(6,238,107,320,107,320,150,272,139,203,130)
+ for(let i=0;i<96;i++)r(rand(320),113+rand(51),rand(10),1,7)
+ for(let x of [0,22,130,159,185,209])rock(x,116,22,22+rand(32))
+ r(53,74,63,39,6);for(let y of [74,91,111])r(53,y,63,3,0)
+ for(let x of [57,106])r(x,75,5,36,14)
+ if(!g.belt)sign('000',69,84,0,14);else r(53,75,63,17,0);break
+ case 9:stall('SURF RENTALS',3);for(let i=0;i<4;i++)board(215+i*23,111-i%2*6,[12,13,10,15][i]);if(!g.scope)art(70,69,['00..00','088880','000000','bb..bb'],3);break
+ case 10:
+ deck();for(let x of [18,289]){r(x,11,9,100,0);r(x+2,12,5,98,6);r(x-2,75,36,37,0);for(let y of [85,101]){oval(x+15,y,8,8,8);oval(x+15,y,4,4,0)}}
+ for(let i=0;i<274;i++){let y=Math.round(16+18*Math.sin(i/274*Math.PI));r(i+22,y,1,2,0);if(i%17===3)oval(i+22,y+4,3,4,[14,13,11][i%3])}
+ for(let i=0;i<4;i++)for(let j=0;j<10;j++)r(60+j*20,113+i*12,19,11,(i+j)%2?1:9)
+ for(let x of [90,223]){line(x,0,x,28,0);oval(x,34,7,8,7);r(x-4,31,3,3,15);r(x+1,35,3,3,15);line(x-6,36,x+5,36,8)}
+ sign('MOONLIGHT',121,10,1,15);if(g.lit)person(227,119,true,false,-1);break
+ case 11:
+ palm(16,114,1);palm(304,117,-1,99);shrub(21,116,16);shrub(303,115,20)
+ if(!g.win&&g.dance)person(214,128,true,false,-1);if(g.win){person(149,132);person(169,132,true,false,-1);heart(152,44+Math.round(Math.sin(time/4)*2));burger(195,131);sign('THE END',129,8,0,14)}
+ else{r(50,82,6,32,6);sign('POINT',30,74)}
+ break
+ }
+ if(id===0&&g.ready&&!g.lit)person(215,117,true,false,-1)
+ if(!g.win){person(g.x,g.y,false,step>=0,face);if(id===10&&g.dance)heart(199,57+Math.round(Math.sin(time/4)*2))}
+ if([1,2,4,5,6,9,11].includes(id)){shrub(-6,170,22);shrub(327,170,22)}
+}
+function umbrellaMini(x,y){line(x,y,x+4,y-14,0);poly(13,x-6,y-9,x+4,y-16,x+12,y-9)}
+const names=['Lighthouse','Lime Grove','Bun Voyage','Marina','Tide Pools','Siesta Beach','Salt Lick Bar','Pier Nine','Sea Cave','Surf Shack','Dance Deck','Sunset Point']
+const dirs=['north','east','south','west']
+// Map order from west to east. Keep room identifiers stable for saved games.
+const coast=[8,4,7,9,5,1,6,2,3,0,10,11]
+function fresh(){return {id:5,x:151,y:142}}
+let g=fresh(),last='',held=new Set()
+const milestones=['met','lime','rita','drink','coin','burger','ate','lens','scope','code','belt','ready','lit','dance','win']
+function neighbor(i){if(i===1||i===3)return coast[coast.indexOf(g.id)+(i===3?-1:1)]}
+function allowed(i){return neighbor(i)!==undefined}
+function tell(s){$('article').textContent=s;$('#place').textContent=names[g.id];$('#score').textContent=milestones.filter(k=>g[k]).length+'/15'
+ let nav=$('nav');nav.replaceChildren()
+ for(let i of [3,1]){
+  let b=document.createElement('button')
+  b.disabled=!allowed(i)||g.win
+  b.textContent=i===3?'← West':'East →'
+  b.title=b.disabled?'':names[neighbor(i)]
+  b.onclick=()=>parse(dirs[i]);nav.append(b)
+ }
+ scene()
+}
+function look(){return [
+ g.lit?'The beacon sweeps over the Dance Deck. Ashley is already there.':g.ready?'Ashley holds a wrench like a conductor’s baton. “Let’s fix this light, Kip.”':'A gull has smashed the lamp and snapped its drive belt. A note reads “Ashley, off duty at Siesta Beach.”',
+ g.lime?'Lime trees. One of them looks a little lighter.':'Ripe limes hang at exactly the height of your ambition. The sign says PICK ONE.',
+ g.burger?'The cook waves his spatula. You wave your stomach.':'Bun Voyage sells the island’s greasiest hamburger for one coin. Even the menu is translucent.',
+ g.lens?'The salvage net is empty. A yacht honks at you in a higher tax bracket.':'A glass lighthouse lens glints in a salvage net. The rusty winch is stuck. It could use some grease.',
+ (g.coin?'A crab lounges under its tiny parasol. You have created a resort.':'A sunburned crab sits on a gold coin. It keeps trying to squeeze under its own shadow.')+' The sea cave opens to the west.',
+ g.ready?(g.lit?'Ashley is waiting on the Dance Deck.':'Ashley has gone to the lighthouse.'):g.met?'Ashley waxes her board. “How’s the search for the lens and belt going?”':'Ashley, the island’s champion surfer, waves from under a beach umbrella. Something’s up at the lighthouse.',
+ g.rita?'The bartender polishes a glass with the concentration of a diamond cutter.':'The Salt Lick. A chalkboard reads “Margaritas FREE if you bring your own lime.” You believe in miracles again.',
+ g.code?'Offshore, three numbered buoys read 4 • 1 • 7 from left to right.':'Three numbered buoys bob offshore. Too far to read. A plaque says “Cave locker combination, left to right.”',
+ (g.belt?'An empty locker echoes every word. Finally, a good listener.':'A brass locker marked SPARE DRIVE BELT has a three-digit lock. Scratched below it are the words “See Pier Nine.”')+' Daylight spills in from the east.',
+ g.scope?'Rows of boards. The owner is still looking for the binoculars around his neck.':'The Surf Shack lends binoculars for free. “Bring ’em back whenever,” says the owner, who is wearing a second pair.',
+ g.lit?(g.dance?'Ashley takes your hand. “Sunset Point, just east of here? There’s something I want to ask you.”':'The band starts up. Ashley offers you a hand. Your feet request legal representation.'): 'The Moonlight Dance is on hold until the lighthouse works. The drummer has resorted to counting past four.',
+ g.dance?'Ashley sits beside you. “I like you, Kip. I’d like to kiss you. Would you like that too?”':'A perfect spot for two. You and your stomach watch the sunset.'
+ ][g.id]}
+function hint(){for(let [k,id,s] of [
+ ['met',5,'Talk to Ashley'],['lime',1,'Pick a lime'],['rita',6,'Give the bartender your lime'],['drink',-1,'Drink the margarita'],['coin',4,'Give the umbrella to the crab'],['burger',2,'Buy a burger'],['ate',-1,'Eat the burger'],['lens',3,'Grease the winch with the wrapper'],['scope',9,'Take the binoculars'],['code',7,'Use the binoculars'],['belt',8,'Enter 417'],['ready',5,'Talk to Ashley again'],['lit',0,'Fix the light'],['dance',10,'Dance with Ashley'],['win',11,'Answer yes']])if(!g[k])return s+(id<0||id===g.id?' here.':' at '+names[id]+'. Use MAP to travel.')}
+function bag(){let a=[];for(let [k,end,label] of [['lime','rita','lime'],['rita','drink','margarita'],['drink','coin','paper umbrella'],['coin','burger','gold coin'],['burger','ate','hamburger'],['ate','lens','greasy wrapper'],['lens','lit','glass lens'],['scope','','binoculars'],['code','','buoy code 417'],['belt','lit','drive belt']])if(g[k]&&!g[end])a.push(label);return 'In your pockets — '+(a.join(', ')||'a heroic amount of sand.') }
+function travel(id,i=-1){
+ if(g.win)return
+ target=null;held.clear();step=-1;map.hidden=true;g.id=id;g.x=i===1?18:i===3?302:156;g.y=141
+ face=[-2,1,2,-1][i]||2
+ tell(look())
+}
+function go(i){
+ if(allowed(i))return travel(neighbor(i),i)
+ if(i===0||i===2)return tell('The shore runs west and east. Try W or E, or use MAP to choose a stop.')
+ tell(i===3?'Solid rock. The only way out of the cave is east.':'The island ends here. Your flip-flops are rated for puddles only.')
+}
+function showMap(){
+ map.hidden=!map.hidden;map.replaceChildren()
+ if(map.hidden)return
+ let here
+ for(let i of coast){
+  let b=document.createElement('button');b.textContent=names[i]
+  if(i===g.id){b.className='here';here=b}
+  b.onclick=()=>travel(i);map.append(b)
+ }
+ map.scrollLeft=here.offsetLeft-map.offsetLeft+(here.offsetWidth-map.clientWidth)/2
+}
+function parse(raw){
+ let s=raw.toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\b(the|my|a|an|please|some)\b/g,' ').replace(/\s+/g,' ').trim(),id=g.id
+ const has=re=>re.test(s),say=tell,doit=(k,msg)=>{g[k]=true;tell(msg)}
+ if(!s)s=raw.trim()==='?'?'help':'look'
+ if(s==='go to ashley'||s==='find ashley')return travel(g.dance?11:g.lit?10:g.ready?0:5)
+ if(s==='restart'||s==='new game')return tell('Type RESTART YES to begin again. Your manual save will stay intact.')
+ if(s==='restart yes'){g=fresh();return travel(5)}
+ if(s==='save'||s==='load'||s==='restore'){
+ try{if(s==='save'){localStorage.highTideKip=JSON.stringify(g);return tell('Saved in this browser. Your tan is another matter.')}
+ if(!localStorage.highTideKip)return tell('No save here yet. Type SAVE to store your progress.')
+ g=JSON.parse(localStorage.highTideKip);target=null;held.clear();step=-1;map.hidden=true;return tell(g.win?finale():look())}catch{return tell('Storage is unavailable. Allow local storage in this browser to save.')}}
+ if(g.win)return tell(finale()+' Type RESTART YES to replay.')
+ if(s==='map'||s==='m')return showMap()
+ map.hidden=true
+ if(has(/^(help|commands|\?)$/))return tell('Walk with arrows or click the scene. Follow the coast with W and E, or use MAP. Try LOOK, TALK TO ASHLEY, TAKE LIME, GIVE, USE, EAT, DRINK, BAG, HINT, SAVE, LOAD or RESTART. F3 repeats your last command.')
+ if(has(/^(hint|h|what now|goal)$/))return tell(hint())
+ if(has(/^(inventory|bag|i|inv|pockets|look in bag)$/))return tell(bag())
+ let dest=s.replace(/^(go|walk|head|run|travel|move)( to)? /,'')
+ if(dest==='left')return go(3)
+ if(dest==='right')return go(1)
+ if(id===4&&/^(enter|in$|go in|walk in|go through|go inside|go into|walk into|climb in)/.test(s))return go(3)
+ if(id===8&&/^(exit|out$|leave|go out|walk out|return to beach)/.test(s))return go(1)
+ if(id===4&&/^(look|inspect|examine|x ).*(entrance|cave|opening)/.test(s))return tell('A sandy path leads west under the cliff. Walk left or type ENTER CAVE.')
+ let i=dirs.findIndex(d=>dest===d||dest===d[0]);if(i>=0)return go(i)
+ let j=names.findIndex(n=>n.toLowerCase()===dest)
+ if(j<0)j=['light','grove','burger joint','docks','pools','beach','bar','pier','cave','shack','deck','point'].indexOf(dest)
+ if(j>=0)return travel(j)
+ let talk=has(/^(talk|chat|say|ask|speak|hi|hello|flirt|greet|tell)/),see=has(/^(look|inspect|examine|read|check|search|x\b|l\b)/),take=has(/^(take|get|grab|pick|collect|pluck|borrow|steal|pull|find|rent)/),use=has(/^(use|give|offer|trade|swap|hand|put|apply|rub|place|show|pay|bring)/)
+ if(id===11&&g.dance&&has(/^(yes|y$|kiss|sure|absolutely|i do|i would)/))return doit('win',ending)
+ if(id===11&&g.dance&&has(/^(no|hug)/)){g.hug=true;return doit('win',finale())}
+ if(id===5&&!g.ready&&(talk||has(/^(meet|ashley|give|show|hug)/))){
+ if(!g.met)return doit('met','“Kip! A gull wrecked the lighthouse. No light, no dance. Help me find a lens at the marina and a belt in the cave? I’ve been practicing a slow dance.” She blushes. “With you in mind.”')
+ if(g.lens&&g.belt)return doit('ready','“You came back!” Ashley grins. “I was afraid you’d found a better offer.” You admit the burger came close. She laughs and heads for the lighthouse. “Meet me there!”')
+ return tell('“We still need '+(!g.lens?'the lens from the marina':'')+(!g.lens&&!g.belt?' and ':'')+(!g.belt?'the belt from the cave':'')+'. Then come back here, handsome.” You check behind you. Nope. You.')}
+ if(id===1&&(take&&has(/lime|fruit|one|it/)||has(/^(shake|harvest|climb)/)))return g.lime?say('One per customer. The trees have eyes.'):doit('lime','You pick a lime. It smells like a margarita with a promising future. Try the Salt Lick Bar.')
+ if(id===6&&(use&&has(/lime|bartender|fruit|it/)||has(/^(buy|make|mix|order|request|squeeze)/)||take&&has(/drink|margarita|cocktail/)||talk&&has(/lime|drink|margarita/))){
+ if(!g.lime||g.rita)return say(look())
+ return doit('rita','One lime becomes one frosty margarita, complete with a tiny paper umbrella. Your favorite branch of mathematics.')}
+ if(has(/^(drink|sip|gulp|finish drink|finish margarita|down|chug|remove umbrella|take umbrella from)/)||use&&has(/margarita|drink/)&&id!==6){
+ if(!g.rita||g.drink)return say('You have no margarita. A situation worth correcting at the Salt Lick.')
+ return doit('drink','You sip your margarita to the very last grain of salt. You keep the tiny paper umbrella. Just enough shade for someone shellfish.')}
+ if(id===4&&(use||has(/^(shade|cover|protect|help|shelter|open umbrella)/))){
+ if(g.coin)return say(look())
+ if(!g.drink||!has(/umbrella|crab|shade|parasol/))return say('The crab needs shade. Something cocktail-sized would do.')
+ return doit('coin','You plant the paper umbrella. The crab slides you a gold coin and snaps twice for a menu. Lunchtime at Bun Voyage!')}
+ if(id===4&&take)return say(g.coin?look():'The crab brandishes two tiny bolt cutters. Maybe offer it some shade first.')
+ if(id===2&&(take&&has(/burger|food|lunch/ )||use&&has(/coin|gold|money|cook|pay/ )||has(/^(buy|order|purchase|eat|request)/)||talk&&has(/burger/))){
+ if(!g.coin)return say('“One coin,” says the cook. “Try the tide pools. That crab tips better than most tourists.”')
+ if(!g.burger)return doit('burger','One gold coin buys one glorious hamburger. The grease has already soaked through the wrapper and half your family tree.')}
+ if(has(/^(eat|bite|finish burger|devour|munch|unwrap)/)||use&&has(/burger/)){
+ if(!g.burger||g.ate)return say('No hamburger in your pocket. You check twice.')
+ return doit('ate','You eat the hamburger in three respectful bites. The greasy wrapper could lubricate an entire marina.')}
+ if(id===3&&(use&&has(/grease|winch|wrapper|paper|net|gear|crank/)||take&&has(/lens|glass|net/)||has(/^(turn|crank|grease|oil|lubricate|wind|raise|lift|operate|fix|repair|free)/))){
+ if(g.lens)return say(look())
+ if(!g.ate)return say('The winch shrieks for grease. Last time you heard that noise you were standing outside Bun Voyage.')
+ return doit('lens','You rub the wrapper on the gears and crank. Up comes the lighthouse lens! You wipe it clean with the one dry inch of your shirt.')}
+ if(id===9&&(take&&has(/binoc|scope|glasses|binos/)||has(/^(ask|buy|request)/)))return g.scope?say('You already have the binoculars.'):doit('scope','You borrow binoculars. “Look out from Pier Nine,” says the owner. “And don’t look at the sun. It knows.”')
+ if(id===7&&(has(/buoy|binoc|scope|zoom|peer|scan/))){
+ if(!g.scope)return say('The numbers are a blur. The Surf Shack lends binoculars.')
+ return doit('code','Through the binoculars you read the buoys, left to right — 4, 1, 7. You jot down 417 for the sea cave locker.')}
+ if(id===8&&(use||take||has(/\d|^(open|unlock|enter|type|dial|set|try|input|punch)/))){
+ if(g.belt)return say(look())
+ if(s.replace(/\D/g,'')!=='417'&&!(g.code&&!has(/\d/)))return say('The lock wants three digits. Try ENTER followed by the numbers from Pier Nine.')
+ g.code=true;return doit('belt','Click! You take the spare drive belt. You try it on. Definitely meant for machinery.')}
+ if(id===0&&(use&&has(/lens|belt|parts|light/ )||talk||has(/^(repair|fix|install|light|replace|start|switch|turn|fit|help|restore)/))){
+ if(g.lit)return say(look())
+ if(!g.ready)return say('You need Ashley’s mechanical expertise. Talk to her at Siesta Beach with both parts.')
+ return doit('lit','You fit the lens while Ashley slips on the belt. The beam sweeps out to sea! “Kip,” she says, squeezing your hand, “save me the first dance.” Meet her at the Dance Deck.')}
+ if(id===10&&!see&&has(/dance|boogie|sway|waltz|twist|take.*hand|yes/)){
+ if(!g.lit||g.dance)return say(look())
+ return doit('dance','You step on Ashley’s foot. She steps on yours. By the third verse you’ve invented a dance. “Come east to Sunset Point,” she whispers. “Just us.”')}
+ if(see&&has(/ashley|woman|girl|surfer/)&&((id===5&&!g.ready)||(id===0&&g.ready&&!g.lit)||(id===10&&g.lit)||(id===11&&g.dance)))return say('Ashley has salt in her blonde hair, board wax on her nose and the fastest left turn on the island. You have been working up to saying hello since April.')
+ if(see&&has(/umbrella/)&&id===5)return say('A full-size beach umbrella, anchored in concrete. You’d need a much smaller one for a crab.')
+ if(see&&has(/ocean|sea$|water/))return say('A billion gallons of salt water, and not a single margarita. Nature squanders its resources.')
+ if(see&&has(/me$|myself|kip|self|shirt/))return say('Kip, 32. Blond, slightly round, professionally unemployed. Your shirt has been unbuttoned since March.')
+ if(has(/^(swim|dive|surf)/))return say('You ride a magnificent wave of enthusiasm all the way to the water’s edge. Then it breaks.')
+ if(has(/^(sleep|rest|nap)/))return say('You take a power nap. Your power is now up to four watts.')
+ if(has(/^(kiss|marry)/))return say('You rehearse the question into your palm. Best wait for the right moment.')
+ if(see||talk||has(/^(where|listen|smell|wait)/))return say(look())
+ say('Try LOOK for clues, BAG for your belongings or HINT for the next move.')
+}
+function finale(){return g.hug?'“A hug it is.” You watch the sunset together. Ashley smiles. “Same time tomorrow?” That’s how your first date turns into a whole summer of Friday nights.':ending}
+const ending='“Yes.” You kiss as the beam swings past. A year later, you and Ashley still dance here every Friday, sharing burgers and margaritas. The crab catches the bouquet.'
+$('form').onsubmit=e=>{e.preventDefault();last=cmd.value;cmd.value='';parse(last);cmd.focus()}
+document.querySelectorAll('footer>button').forEach(b=>b.onclick=()=>parse(b.textContent))
+const arrows=['ArrowUp','ArrowRight','ArrowDown','ArrowLeft']
+document.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.ctrlKey)return
+ let i=arrows.indexOf(e.key)
+ if(i>=0&&!cmd.value&&!g.win){e.preventDefault();if(!e.repeat){held.add(i);map.hidden=true;target=null}}
+ else if(e.key==='F3'){e.preventDefault();cmd.value=last;cmd.focus()}
+ else if(e.key==='Escape'){map.hidden=true;cmd.value='';cmd.focus()}
+ else if(e.key.length===1&&document.activeElement!==cmd)cmd.focus()
+})
+document.addEventListener('keyup',e=>held.delete(arrows.indexOf(e.key)))
+window.onblur=()=>held.clear()
+screenEl.onclick=e=>{
+ if(g.win)return
+ map.hidden=true
+ let a=screenEl.getBoundingClientRect(),x=(e.clientX-a.left)*320/a.width,y=(e.clientY-a.top)*164/a.height
+ if(g.id===4&&x<110&&y>=50&&y<=124){target=[0,127];return}
+ if(g.id===8&&x>225&&y>=32&&y<=108){target=[320,129];return}
+ target=[Math.round(x),Math.round(Math.min(158,Math.max(115,y)))]
+}
+function tick(){
+ time++
+ if(!g.win&&(held.size||target)){
+ let dx=0,dy=0
+ if(held.size){dx=4*(held.has(1)-held.has(3));dy=3*(held.has(2)-held.has(0))}
+ else{dx=Math.max(-4,Math.min(4,target[0]-g.x));dy=Math.max(-3,Math.min(3,target[1]-g.y));if(!dx&&!dy)target=null}
+ dy=Math.min(158,Math.max(115,g.y+dy))-g.y
+ if(dx||dy)face=Math.abs(dx)>=Math.abs(dy)?Math.sign(dx):2*Math.sign(dy)
+ g.x+=dx;g.y+=dy
+ step=dx||dy?(step+1)%6:-1
+ let i=g.x<10?3:g.x>310?1:-1
+ if(i>=0){g.x=Math.max(11,Math.min(309,g.x));g.y=Math.max(116,Math.min(157,g.y));held.clear();target=null;return go(i)}
+ }else step=-1
+ scene()
+}
+tell('You’re Kip, a blond beach bum with a soft belly and a weakness for hamburgers and margaritas. Ashley, your surfer crush, waves you over. Try TALK TO ASHLEY or HELP.')
+setInterval(tick,70)
+</script></html>
